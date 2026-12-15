@@ -2,128 +2,155 @@
 <?php
 session_start();
 
-// Pastikan borang dihantar menggunakan POST
-if ($_SERVER["REQUEST_METHOD"] !== "POST") {
+// Accept POST only
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header("Location: index.php");
     exit();
 }
 
-// Ambil data daripada borang
-$nama = trim($_POST['nama'] ?? '');
-$ic = trim($_POST['ic'] ?? '');
-$email = trim($_POST['email'] ?? '');
-$telefon = trim($_POST['telefon'] ?? '');
-$tujuan = trim($_POST['tujuan'] ?? '');
+// Get submitted data
+$data = [
+    "nama_penuh" => trim($_POST['nama_penuh'] ?? ''),
+    "no_ic" => trim($_POST['no_ic'] ?? ''),
+    "no_matrik" => trim($_POST['no_matrik'] ?? ''),
+    "kelas" => trim($_POST['kelas'] ?? ''),
+    "email" => trim($_POST['email'] ?? ''),
+    "tarikh_cuti" => trim($_POST['tarikh_cuti'] ?? ''),
+    "tempoh_cuti" => trim($_POST['tempoh_cuti'] ?? ''),
+    "sebab" => trim($_POST['sebab'] ?? '')
+];
 
 // Validation
 $errors = [];
 
-if (empty($nama)) {
-    $errors['nama'] = "Sila isi nama penuh.";
+if ($data['nama_penuh'] == '') {
+    $errors['nama_penuh'] = "Sila isi nama penuh anda.";
 }
 
-if (empty($ic)) {
-    $errors['ic'] = "Sila isi nombor kad pengenalan.";
-} elseif (!ctype_digit($ic)) {
-    $errors['ic'] = "IC mestilah angka sahaja.";
-} elseif (strlen($ic) != 12) {
-    $errors['ic'] = "IC mestilah 12 digit.";
+if ($data['no_ic'] == '') {
+    $errors['no_ic'] = "Sila isi nombor kad pengenalan.";
+} elseif (!ctype_digit($data['no_ic'])) {
+    $errors['no_ic'] = "Nombor kad pengenalan mestilah angka sahaja.";
+} elseif (strlen($data['no_ic']) != 12) {
+    $errors['no_ic'] = "Nombor kad pengenalan mestilah 12 digit.";
 }
 
-if (empty($email)) {
-    $errors['email'] = "Sila isi alamat e-mel.";
-} elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-    $errors['email'] = "Alamat e-mel tidak sah.";
+if ($data['no_matrik'] == '') {
+    $errors['no_matrik'] = "Sila isi nombor matrik.";
 }
 
-if (empty($telefon)) {
-    $errors['telefon'] = "Sila isi nombor telefon.";
+if ($data['kelas'] == '') {
+    $errors['kelas'] = "Sila isi kelas anda.";
 }
 
-if (empty($tujuan)) {
-    $errors['tujuan'] = "Sila nyatakan tujuan permohonan.";
+if ($data['email'] == '') {
+    $errors['email'] = "Sila isi alamat e-mel anda.";
+} elseif (!filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
+    $errors['email'] = "E-mel anda tidak lengkap atau tidak sah.";
 }
 
-// Jika validation gagal
+if ($data['tarikh_cuti'] == '') {
+    $errors['tarikh_cuti'] = "Sila pilih tarikh cuti.";
+} else {
+    $date = DateTime::createFromFormat('!Y-m-d', $data['tarikh_cuti']);
+
+    if (!$date || $date->format('Y-m-d') !== $data['tarikh_cuti']) {
+        $errors['tarikh_cuti'] = "Tarikh cuti tidak sah.";
+    }
+}
+
+if ($data['tempoh_cuti'] == '') {
+    $errors['tempoh_cuti'] = "Sila isi tempoh cuti.";
+} elseif (!ctype_digit($data['tempoh_cuti']) || (int)$data['tempoh_cuti'] < 1) {
+    $errors['tempoh_cuti'] = "Tempoh cuti mestilah sekurang-kurangnya 1 hari.";
+}
+
+if ($data['sebab'] == '') {
+    $errors['sebab'] = "Sila nyatakan sebab permohonan.";
+}
+
+// Return to form if errors exist
 if (!empty($errors)) {
+
     $_SESSION['errors'] = $errors;
-
-    $_SESSION['old'] = [
-        'nama' => $nama,
-        'ic' => $ic,
-        'email' => $email,
-        'telefon' => $telefon,
-        'tujuan' => $tujuan
-    ];
+    $_SESSION['form_data'] = $data;
 
     header("Location: index.php");
     exit();
 }
 
-// Simpan semua maklumat dalam Session
-$data = [
-    'nama' => $nama,
-    'ic' => $ic,
-    'email' => $email,
-    'telefon' => $telefon,
-    'tujuan' => $tujuan
-];
+// Database connection
+$conn = mysqli_connect("localhost", "root", "", "permohonan_cuti");
 
-$_SESSION['borang'] = $data;
-
-// Simpan Nama dan IC sahaja dalam Cookie selama 1 hari
-$cookieData = [
-    'nama' => $nama,
-    'ic' => $ic
-];
-
-setcookie(
-    'borang_ringkas',
-    json_encode($cookieData),
-    time() + 86400,
-    '/'
-);
-
-// Sambungan MySQL
-$conn = new mysqli("localhost", "root", "", "db_permohonan");
-
-if ($conn->connect_error) {
-    $_SESSION['error_message'] = "Sambungan MySQL gagal: " . $conn->connect_error;
-    header("Location: index.php");
-    exit();
+if (!$conn) {
+    die("Database connection failed: " . mysqli_connect_error());
 }
 
-$conn->set_charset("utf8mb4");
+// Check existing record
+$check = mysqli_query($conn, "SELECT id FROM permohonan WHERE id = 1");
 
-// Masukkan maklumat ke dalam database
-$sql = "INSERT INTO permohonan (nama, no_ic, email, telefon, tujuan)
-        VALUES (?, ?, ?, ?, ?)";
+if (!$check) {
+    die("Database query failed: " . mysqli_error($conn));
+}
 
-$stmt = $conn->prepare($sql);
+// Prepare SQL
+if (mysqli_num_rows($check) > 0) {
+
+    // UPDATE existing data
+    $sql = "UPDATE permohonan SET
+            nama_penuh = ?,
+            no_ic = ?,
+            no_matrik = ?,
+            kelas = ?,
+            email = ?,
+            tarikh_cuti = ?,
+            tempoh_cuti = ?,
+            sebab = ?
+            WHERE id = 1";
+
+} else {
+
+    // INSERT first data
+    $sql = "INSERT INTO permohonan
+            (id, nama_penuh, no_ic, no_matrik, kelas,
+             email, tarikh_cuti, tempoh_cuti, sebab)
+            VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)";
+}
+
+$stmt = mysqli_prepare($conn, $sql);
 
 if (!$stmt) {
-    $_SESSION['error_message'] = "Ralat SQL: " . $conn->error;
-    $conn->close();
-    header("Location: index.php");
-    exit();
+    die("SQL preparation failed: " . mysqli_error($conn));
 }
 
-$stmt->bind_param("sssss", $nama, $ic, $email, $telefon, $tujuan);
+mysqli_stmt_bind_param(
+    $stmt,
+    "ssssssis",
+    $data['nama_penuh'],
+    $data['no_ic'],
+    $data['no_matrik'],
+    $data['kelas'],
+    $data['email'],
+    $data['tarikh_cuti'],
+    $data['tempoh_cuti'],
+    $data['sebab']
+);
 
-if ($stmt->execute()) {
-    $_SESSION['success'] = "Permohonan berjaya dihantar!";
-} else {
-    $_SESSION['error_message'] = "Gagal menyimpan data: " . $stmt->error;
+// Execute SQL
+if (!mysqli_stmt_execute($stmt)) {
+    die("Save failed: " . mysqli_stmt_error($stmt));
 }
 
-$stmt->close();
-$conn->close();
+mysqli_stmt_close($stmt);
+mysqli_close($conn);
 
-// Buang error dan old input lama
-unset($_SESSION['errors']);
-unset($_SESSION['old']);
+// Save into Session
+$_SESSION['permohonan'] = $data;
 
-// Kembali ke halaman utama
-header("Location: index.php?action=session");
+// Save into Cookies (2 minutes)
+setcookie("permohonan", json_encode($data), time() + 120, "/");
+
+// Redirect to form
+header("Location: index.php?sumber=session");
 exit();
 ?>

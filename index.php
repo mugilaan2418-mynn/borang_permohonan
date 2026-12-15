@@ -1,133 +1,89 @@
-
 <?php
 session_start();
 
-$message = "";
-$messageType = "info";
-$action = $_GET['action'] ?? "";
-
-$displayData = [];
-$mysqlRows = [];
-
-// Default form values
-$formData = [
-    'nama' => '',
-    'ic' => '',
-    'email' => '',
-    'telefon' => '',
-    'tujuan' => ''
+// Default form data
+$data = [
+    "nama_penuh" => "",
+    "no_ic" => "",
+    "no_matrik" => "",
+    "kelas" => "",
+    "email" => "",
+    "tarikh_cuti" => "",
+    "tempoh_cuti" => "",
+    "sebab" => ""
 ];
 
-// Paparkan semula input jika validation gagal
-if (isset($_SESSION['old'])) {
-    $formData = $_SESSION['old'];
-    unset($_SESSION['old']);
-}
-
-// Paparkan error validation
+$sumber = $_GET['sumber'] ?? "";
+$message = "";
 $errors = $_SESSION['errors'] ?? [];
+
 unset($_SESSION['errors']);
 
-// Mesej berjaya atau gagal
-if (isset($_SESSION['success'])) {
-    $message = $_SESSION['success'];
-    $messageType = "success";
-    unset($_SESSION['success']);
-}
+// Database connection
+function connectDB() {
+    $conn = mysqli_connect("localhost", "root", "", "permohonan_cuti");
 
-if (isset($_SESSION['error_message'])) {
-    $message = $_SESSION['error_message'];
-    $messageType = "danger";
-    unset($_SESSION['error_message']);
-}
-
-// Sambungan database
-function connectDatabase()
-{
-    $conn = new mysqli("localhost", "root", "", "db_permohonan");
-
-    if ($conn->connect_error) {
-        return false;
+    if (!$conn) {
+        die("Database connection failed: " . mysqli_connect_error());
     }
 
-    $conn->set_charset("utf8mb4");
     return $conn;
 }
 
-// BUTTON SESSION
-if ($action === "session") {
-
-    if (isset($_SESSION['borang'])) {
-        $displayData = $_SESSION['borang'];
-
-        $message = "Data berjaya diambil daripada Session.";
-        $messageType = "success";
+// SESSION
+if ($sumber == "session") {
+    if (isset($_SESSION['permohonan'])) {
+        $data = array_merge($data, $_SESSION['permohonan']);
+        $message = "Data berjaya dipaparkan daripada Session.";
     } else {
-        $message = "Tiada data dalam Session. Sila hantar borang dahulu.";
-        $messageType = "warning";
+        $message = "Tiada data dalam Session.";
     }
 }
 
-// BUTTON COOKIES
-if ($action === "cookies") {
-
-    if (isset($_COOKIE['borang_ringkas'])) {
-
-        $cookieData = json_decode($_COOKIE['borang_ringkas'], true);
+// COOKIES
+elseif ($sumber == "cookies") {
+    if (isset($_COOKIE['permohonan'])) {
+        $cookieData = json_decode($_COOKIE['permohonan'], true);
 
         if (is_array($cookieData)) {
-            $displayData = $cookieData;
-
-            $message = "Data berjaya diambil daripada Cookies.";
-            $messageType = "success";
+            $data = array_merge($data, $cookieData);
+            $message = "Data berjaya dipaparkan daripada Cookies.";
         } else {
             $message = "Data Cookies tidak sah.";
-            $messageType = "danger";
         }
-
     } else {
-        $message = "Tiada Cookies. Sila hantar borang dahulu.";
-        $messageType = "warning";
+        $message = "Tiada data dalam Cookies atau Cookies telah tamat tempoh.";
     }
 }
 
-// BUTTON MYSQL
-if ($action === "mysql") {
+// MYSQL
+elseif ($sumber == "mysql") {
+    $conn = connectDB();
 
-    $conn = connectDatabase();
+    $sql = "SELECT * FROM permohonan WHERE id = 1";
+    $result = mysqli_query($conn, $sql);
 
-    if ($conn === false) {
-
-        $message = "Sambungan MySQL gagal. Pastikan MySQL aktif.";
-        $messageType = "danger";
-
+    if ($result && mysqli_num_rows($result) > 0) {
+        $row = mysqli_fetch_assoc($result);
+        $data = array_merge($data, $row);
+        $message = "Data berjaya dipaparkan daripada MySQL.";
     } else {
-
-        $sql = "SELECT * FROM permohonan ORDER BY id DESC";
-        $result = $conn->query($sql);
-
-        if ($result) {
-
-            while ($row = $result->fetch_assoc()) {
-                $mysqlRows[] = $row;
-            }
-
-            $message = "Data berjaya diambil daripada MySQL.";
-            $messageType = "success";
-
-            if (empty($mysqlRows)) {
-                $message = "Tiada rekod dalam database.";
-                $messageType = "warning";
-            }
-
-        } else {
-            $message = "Ralat mendapatkan data: " . $conn->error;
-            $messageType = "danger";
-        }
-
-        $conn->close();
+        $message = "Tiada data dijumpai dalam MySQL.";
     }
+
+    mysqli_close($conn);
 }
 
+// Preserve form data after validation error
+if (isset($_SESSION['form_data'])) {
+    $data = array_merge($data, $_SESSION['form_data']);
+    unset($_SESSION['form_data']);
+}
+
+// Safe output
+function e($value) {
+    return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
+}
+
+// Load the HTML interface
 require 'borang.view.php';
-?>
